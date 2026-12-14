@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雲微物理暖雨過程 Cloud Microphysics</title>
+<style>
+:root{--bg:#0b1622;--card:#122336;--card2:#0f1e30;--ink:#e8f1f8;--mut:#9db4c6;--acc:#4fc3f7;--acc2:#ffb74d;--line:#23405c;--good:#81c784}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;background:linear-gradient(180deg,#08111c,var(--bg));color:var(--ink);line-height:1.55}
+header{padding:22px 16px 6px;max-width:1080px;margin:auto}
+h1{font-size:1.55rem;margin:.1em 0}.sub{color:var(--mut);margin:.2em 0 1em}
+main{max-width:1080px;margin:auto;padding:8px 14px 30px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{font-size:1.05rem;margin:.1em 0 .6em;color:var(--acc)}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:860px){.grid{grid-template-columns:340px 1fr}}
+label.ctl{display:block;margin:.65em 0;font-size:.92rem}
+label.ctl span{display:flex;justify-content:space-between;color:var(--mut)}
+label.ctl b{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:.7em 0}
+button{background:#1b3a57;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px 13px;cursor:pointer;font-size:.92rem}
+button:hover{background:#24507a}button.on{background:var(--acc);color:#06222f;font-weight:700}
+select{background:#1b3a57;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px}
+canvas{width:100%;height:auto;background:var(--card2);border:1px solid var(--line);border-radius:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:9px;margin-top:12px}
+.stat{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.stat .k{color:var(--mut);font-size:.78rem}.stat .v{font-size:1.12rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{color:var(--mut);font-size:.75rem;font-weight:400}
+.note{color:var(--mut);font-size:.88rem}.warn{color:var(--acc2)}
+.eq{font-family:Georgia,serif;background:var(--card2);border-radius:9px;padding:9px 12px;overflow-x:auto;white-space:nowrap}
+footer{max-width:1080px;margin:auto;padding:0 16px 34px;color:var(--mut);font-size:.85rem}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;color:var(--mut);margin-top:6px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+</style>
+</head>
+<body>
+<header>
+<h1>☁️ 雲微物理暖雨過程 <span style="color:var(--mut);font-size:.95rem">Cloud Microphysics — Warm Rain</span></h1>
+<p class="sub">Bin 分檔液滴譜模型：凝結增長 + 隨機碰撞合併（stochastic coalescence）收集方程 O(n²)，追蹤海洋性與大陸性雲的雨滴形成（rain onset）差異。</p>
+</header>
+<main>
+<div class="grid">
+<section class="card">
+<h2>雲滴譜與氣塊參數</h2>
+<div class="btns">
+<button id="preset-maritime" class="on">🌊 海洋性雲</button>
+<button id="preset-continental">🏭 大陸性雲</button>
+<button id="preset-polluted">🌫️ 污染雲</button>
+</div>
+<label class="ctl"><span>初始滴數濃度 N <b id="v-N"></b></span>
+<input id="in-N" type="range" min="1.3" max="3.3" step="0.01" value="1.903"></label>
+<label class="ctl"><span>幾何平均半徑 r<sub>g</sub> <b id="v-rg"></b></span>
+<input id="in-rg" type="range" min="4" max="20" step="0.5" value="10"></label>
+<label class="ctl"><span>譜寬 σ<sub>g</sub>（幾何標準差） <b id="v-sigma"></b></span>
+<input id="in-sigma" type="range" min="1.15" max="2.0" step="0.05" value="1.4"></label>
+<label class="ctl"><span>上升氣流 w <b id="v-w"></b></span>
+<input id="in-w" type="range" min="0" max="3" step="0.1" value="0.5"></label>
+<label class="ctl"><span>雲底溫度 T₀ <b id="v-T"></b></span>
+<input id="in-T" type="range" min="-5" max="25" step="0.5" value="12"></label>
+<label class="ctl"><span>初始相對濕度 <b id="v-RH"></b></span>
+<input id="in-RH" type="range" min="95" max="101" step="0.1" value="100"></label>
+<div class="btns">
+<button id="btn-play">▶ 開始</button>
+<button id="btn-step">⏩ +5 分鐘</button>
+<button id="btn-reset">↺ 重置</button>
+<select id="in-speed" aria-label="模擬速度">
+<option value="10">速度 10×</option>
+<option value="30" selected>速度 30×</option>
+<option value="120">速度 120×</option>
+<option value="300">速度 300×</option>
+</select>
+</div>
+<p class="note">改變參數會自動以新初始譜重置。模擬為絕熱上升氣塊（教學模型）：乾絕熱冷卻與凝結潛熱釋放共同決定過飽和度 S；忽略氣塊膨脹稀釋與夾捲（entrainment），此為<span class="warn">教學簡化</span>。</p>
+<p class="note">收集效率 E 與終端速度採<span class="warn">簡化參數化／經驗公式（示意值）</span>，定量雨率僅供教學比較，非預報用途。</p>
+</section>
+<section class="card">
+<h2>液滴譜 n(r)（對數座標）</h2>
+<canvas id="cv-spec" width="680" height="380"></canvas>
+<div class="legend">
+<span><span class="sw" style="background:#4fc3f7"></span>雲滴 r &lt; 100 µm</span>
+<span><span class="sw" style="background:#ffb74d"></span>雨滴 r ≥ 100 µm</span>
+<span>虛線：100 µm 雨滴門檻</span>
+</div>
+<div class="stats" id="stats"></div>
+<h2 style="margin-top:16px">時間序列：雨率與液態水含量</h2>
+<canvas id="cv-ts" width="680" height="190"></canvas>
+<div class="legend"><span><span class="sw" style="background:#ffb74d"></span>雨率 mm/h（左軸）</span>
+<span><span class="sw" style="background:#81c784"></span>LWC g/m³（右軸）</span></div>
+</section>
+</div>
+<section class="card">
+<h2>模型方程</h2>
+<p class="eq">分檔：r<sub>i</sub> = 1 µm × 2<sup>i/6</sup>，i = 0…67（至 ≈2.3 mm），每檔質量為前檔 √2 倍</p>
+<p class="eq">凝結：dr/dt = G·S / r，　G = 1 / [ ρ<sub>l</sub> ( L²/(K R<sub>v</sub> T²) + R<sub>v</sub> T/(D e<sub>s</sub>) ) ]</p>
+<p class="eq">收集方程：dn<sub>k</sub>/dt = ½ Σ<sub>i+j→k</sub> K<sub>ij</sub> n<sub>i</sub> n<sub>j</sub> − n<sub>k</sub> Σ<sub>i</sub> K<sub>ik</sub> n<sub>i</sub>，　K<sub>ij</sub> = π (r<sub>i</sub>+r<sub>j</sub>)² |v<sub>i</sub>−v<sub>j</sub>| E<sub>ij</sub></p>
+<p class="note">碰撞產物質量落在兩檔之間時，以分數分配至相鄰兩檔，使<strong>總液態水質量嚴格守恆</strong>；凝結則在水氣與液態水之間等量交換，沉降（sedimentation）移出的質量計入累積降雨。水氣＋液態水＋累積雨（除以雲深）為守恆量，可在統計面板驗證。沉降以雲深 H = 800 m 的示意值計算移出率 v/H；過飽和度超過 0.5% 時，CCN 儲備以示意速率活化為 2 µm 新滴，避免雨除後 S 不合理暴增。</p>
+<p class="note">物理要點：凝結增長 dr/dt ∝ 1/r 使譜變窄，難以單靠凝結長成雨滴；碰撞合併靠譜尾端的大滴收集小滴（runaway growth）。大陸性雲滴數多、滴徑小，碰撞效率低，暖雨形成明顯延遲——這正是氣膠間接效應（Twomey / Albrecht）的微物理基礎。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育用途之教學模型，所有參數化（收集效率、終端速度、雲深）均為簡化示意值，模擬結果不代表真實雲物理定量預測，亦不構成任何氣象預報或專業建議。</p>
+</footer>
+<script>
+'use strict';
+/* ===== Cloud microphysics: bin-resolved warm-rain model ===== */
+var NB = 68;                       // bins, mass ratio sqrt(2) between neighbours
+var MASS_RATIO = Math.SQRT2;
+var RHO_L = 1000;                  // liquid water density kg/m3
+var CP = 1004, GRAV = 9.81, LV = 2.5e6, RV = 461.5, RD = 287;
+var CLOUD_DEPTH = 800;             // m, schematic sedimentation depth
+var RADII = [], MASSES = [];
+for (var i = 0; i < NB; i++) {
+  var r = 1e-6 * Math.pow(2, i / 6);          // mass x sqrt(2) each bin
+  RADII.push(r);
+  MASSES.push(4 / 3 * Math.PI * RHO_L * r * r * r);
+}
+function terminalVelocity(r) {
+  // Stokes (small drops) blended with empirical large-drop fit (simplified)
+  var vStokes = 1.19e8 * r * r;
+  var Dmm = 2 * r * 1000;
+  var vBig = 8.5 * (1 - Math.exp(-Math.pow(Dmm / 1.5, 1.1)));
+  if (vBig <= 0) return vStokes;
+  return 1 / Math.sqrt(1 / (vStokes * vStokes) + 1 / (vBig * vBig));
+}
+var VTERM = RADII.map(terminalVelocity);
+function collectionEfficiency(rBig) {
+  // simplified parameterisation (schematic): hydrodynamic collection is very
+  // inefficient for collectors below ~25 um and approaches unity for rain.
+  var x = Math.max(0, rBig - 15e-6) / 35e-6;
+  return Math.min(0.95, 1 - Math.exp(-x * x));
+}
+function kernel(i, j) {
+  if (i === j) return 0;
+  var ri = RADII[i], rj = RADII[j];
+  var E = collectionEfficiency(Math.max(ri, rj));
+  return Math.PI * (ri + rj) * (ri + rj) * Math.abs(VTERM[i] - VTERM[j]) * E;
+}
+var KERNEL = [];
+for (var a = 0; a < NB; a++) { KERNEL.push([]); for (var b = 0; b < NB; b++) KERNEL[a].push(kernel(a, b)); }
+
+function satVapourDensity(T) { // kg/m3, Tetens formula
+  var Tc = T - 273.15;
+  var es = 610.94 * Math.exp(17.625 * Tc / (Tc + 243.04)); // Pa
+  return es / (RV * T);
+}
+function satVapourPressure(T) {
+  var Tc = T - 273.15;
+  return 610.94 * Math.exp(17.625 * Tc / (Tc + 243.04));
+}
+function growthCoefficient(T, p) { // G in m2/s for dr/dt = G*S/r
+  var D = 2.5e-5 * (101325 / p) * Math.pow(T / 273.15, 1.94);
+  var Kth = 0.024;
+  var es = satVapourPressure(T);
+  return 1 / (RHO_L * (LV * LV / (Kth * RV * T * T) + RV * T / (D * es)));
+}
+
+function createState(params) {
+  params = params || {};
+  var p = {
+    Ncm3: params.Ncm3 != null ? params.Ncm3 : 80,       // droplets per cm3
+    rgUm: params.rgUm != null ? params.rgUm : 10,       // geometric mean radius um
+    sigmaG: params.sigmaG != null ? params.sigmaG : 1.4,
+    w: params.w != null ? params.w : 0.5,               // updraft m/s
+    T0C: params.T0C != null ? params.T0C : 12,
+    RH: params.RH != null ? params.RH : 100,            // %
+    p0: params.p0 != null ? params.p0 : 90000,          // Pa
+    condensation: params.condensation !== false,
+    coalescence: params.coalescence !== false,
+    sedimentation: params.sedimentation !== false
+  };
+  var n = new Float64Array(NB);
+  var Ntot = p.Ncm3 * 1e6;                              // per m3
+  var lnS = Math.log(p.sigmaG), lnRg = Math.log(p.rgUm * 1e-6);
+  var dlnr = Math.log(2) / 6, sum = 0;
+  for (var i = 0; i < NB; i++) {
+    var x = (Math.log(RADII[i]) - lnRg) / lnS;
+    n[i] = Math.exp(-0.5 * x * x) * dlnr;               // lognormal weight
+    sum += n[i];
+  }
+  for (var j = 0; j < NB; j++) n[j] *= Ntot / sum;      // exact total number
+  var T = p.T0C + 273.15;
+  return {
+    params: p, n: n, T: T, p: p.p0, z: 0, t: 0,
+    rhoV: p.RH / 100 * satVapourDensity(T),
+    rainCum: 0,                                          // kg/m2 = mm
+    ccnReservoir: Ntot,                                  // schematic activation reservoir
+    history: []
+  };
+}
+function liquidMass(n) { var s = 0; for (var i = 0; i < NB; i++) s += n[i] * MASSES[i]; return s; }
+function totalWater(st) { return st.rhoV + liquidMass(st.n) + st.rainCum / CLOUD_DEPTH; }
+
+// distribute `count` droplets of individual mass m into bins, conserving mass+number
+function distribute(out, m, count) {
+  if (count <= 0) return;
+  if (m <= MASSES[0]) { out[0] += count * m / MASSES[0]; return; }        // evaporating tail
+  if (m >= MASSES[NB - 1]) { out[NB - 1] += count * m / MASSES[NB - 1]; return; }
+  var k = Math.floor(Math.log(m / MASSES[0]) / Math.log(MASS_RATIO));
+  if (k < 0) k = 0; if (k > NB - 2) k = NB - 2;
+  while (k + 1 < NB - 1 && MASSES[k + 1] < m) k++;
+  while (k > 0 && MASSES[k] > m) k--;
+  var f = (m - MASSES[k]) / (MASSES[k + 1] - MASSES[k]);  // fraction to upper bin
+  out[k] += count * (1 - f);
+  out[k + 1] += count * f;
+}
+
+function condensationStep(st, dt) {
+  var rhoVs = satVapourDensity(st.T);
+  var S = st.rhoV / rhoVs - 1;
+  if (S > 0.05) S = 0.05; if (S < -0.2) S = -0.2;
+  // schematic CCN activation: if S exceeds 0.5%, reservoir CCN activate at ~2 um
+  if (S > 0.005 && st.ccnReservoir > 0) {
+    var act = Math.min(st.ccnReservoir, st.ccnReservoir * 5 * (S - 0.005) * dt);
+    var actBin = 6; // r = 2 um
+    st.n[actBin] += act; st.ccnReservoir -= act;
+    st.rhoV -= act * MASSES[actBin];
+  }
+  var G = growthCoefficient(st.T, st.p);
+  var before = liquidMass(st.n);
+  var out = new Float64Array(NB);
+  for (var i = 0; i < NB; i++) {
+    if (st.n[i] <= 0) continue;
+    var r2 = RADII[i] * RADII[i] + 2 * G * S * dt;
+    var mNew = r2 <= 0 ? 0 : 4 / 3 * Math.PI * RHO_L * Math.pow(r2, 1.5);
+    if (mNew > 0) distribute(out, mNew, st.n[i]);
+    // mNew == 0: fully evaporated, mass returns to vapour via budget below
+  }
+  var after = liquidMass(out);
+  var dm = after - before;
+  if (dm > st.rhoV) { // not enough vapour: scale growth back (rare, safety)
+    var f = st.rhoV / dm;
+    for (var j = 0; j < NB; j++) out[j] = st.n[j] + (out[j] - st.n[j]) * f;
+    after = liquidMass(out); dm = after - before;
+  }
+  st.n = out;
+  st.rhoV -= dm;                                        // exact vapour<->liquid exchange
+  var rhoAir = st.p / (RD * st.T);
+  st.T += LV / CP * dm / rhoAir;                        // latent heating
+  return S;
+}
+
+var _pairs = [];
+for (var pi = 0; pi < NB; pi++) for (var pj = pi + 1; pj < NB; pj++) {
+  if (KERNEL[pi][pj] <= 0) continue;
+  var pm = MASSES[pi] + MASSES[pj], pk = NB - 1, pf = 0;
+  if (pm < MASSES[NB - 1]) {
+    pk = Math.floor(Math.log(pm / MASSES[0]) / Math.log(MASS_RATIO));
+    if (pk < 0) pk = 0; if (pk > NB - 2) pk = NB - 2;
+    pf = (pm - MASSES[pk]) / (MASSES[pk + 1] - MASSES[pk]);
+  }
+  _pairs.push(pi, pj, KERNEL[pi][pj], pk, pf);
+}
+var PAIRS = new Float64Array(_pairs);   // stride 5: i, j, K, productBin, upperFraction
+
+function coalescenceStep(st, dt) {
+  var n = st.n, dn = new Float64Array(NB), P = PAIRS;
+  for (var q = 0; q < P.length; q += 5) {
+    var i = P[q], j = P[q + 1];
+    if (n[i] < 1e-7 || n[j] < 1e-7) continue;
+    var rate = P[q + 2] * n[i] * n[j] * dt;             // collisions per m3 in dt
+    dn[i] -= rate; dn[j] -= rate;
+    var pk = P[q + 3], pf = P[q + 4];                   // mass-conserving product split
+    if (pk >= NB - 1) dn[NB - 1] += rate * (MASSES[i] + MASSES[j]) / MASSES[NB - 1];
+    else { dn[pk] += rate * (1 - pf); dn[pk + 1] += rate * pf; }
+  }
+  // positivity limiter: dn is linear in dt, so scaling dn == smaller dt;
+  // mass conservation is preserved exactly under the scaling.
+  var f = 1;
+  for (var k = 0; k < NB; k++) if (dn[k] < -0.95 * n[k] && n[k] > 0)
+    f = Math.min(f, 0.95 * n[k] / -dn[k]);
+  for (var m = 0; m < NB; m++) { n[m] += f * dn[m]; if (n[m] < 0) n[m] = 0; }
+}
+
+function sedimentationStep(st, dt) {
+  var rain = 0;
+  for (var i = 0; i < NB; i++) {
+    var frac = Math.min(1, VTERM[i] * dt / CLOUD_DEPTH);
+    var removed = st.n[i] * frac;
+    st.n[i] -= removed;
+    rain += removed * MASSES[i] * CLOUD_DEPTH;          // kg/m2
+  }
+  st.rainCum += rain;
+}
+
+function step(st, dtTotal) {
+  var remaining = dtTotal, guard = 0;
+  while (remaining > 1e-9 && guard++ < 200000) {
+    var dt = Math.min(remaining, 1.0);
+    // adiabatic cooling + condensation substepped (S relaxation can be stiff)
+    var sub = 4, sdt = dt / sub;
+    for (var si = 0; si < sub; si++) {
+      var rhoAir = st.p / (RD * st.T);
+      var wEff = st.z < 2500 ? st.params.w : 0;   // schematic cloud top
+      st.T -= GRAV / CP * wEff * sdt;
+      st.p -= rhoAir * GRAV * wEff * sdt;
+      st.z += wEff * sdt;
+      if (st.params.condensation) condensationStep(st, sdt);
+    }
+    if (st.params.coalescence) { var cs = Math.ceil(dt / 0.5); for (var ci = 0; ci < cs; ci++) coalescenceStep(st, dt / cs); }
+    if (st.params.sedimentation) sedimentationStep(st, dt);
+    st.t += dt; remaining -= dt;
+  }
+  return st;
+}
+
+function diagnostics(st) {
+  var N = 0, mTot = 0, r3 = 0, r2 = 0, rainMass = 0, rainFlux = 0, maxR = 0;
+  for (var i = 0; i < NB; i++) {
+    N += st.n[i]; mTot += st.n[i] * MASSES[i];
+    r3 += st.n[i] * Math.pow(RADII[i], 3);
+    r2 += st.n[i] * RADII[i] * RADII[i];
+    if (RADII[i] >= 100e-6) { rainMass += st.n[i] * MASSES[i]; rainFlux += st.n[i] * MASSES[i] * VTERM[i]; }
+    if (st.n[i] > 1) maxR = RADII[i];
+  }
+  return {
+    tMin: st.t / 60,
+    Ncm3: N / 1e6,
+    lwc: mTot * 1000,                                   // g/m3
+    meanVolRadiusUm: N > 0 ? Math.cbrt(r3 / N) * 1e6 : 0,
+    effRadiusUm: r2 > 0 ? r3 / r2 * 1e6 : 0,
+    rainContent: rainMass * 1000,                       // g/m3
+    rainRate: rainFlux * 3600,                          // mm/h
+    rainCumMm: st.rainCum,
+    supersatPct: (st.rhoV / satVapourDensity(st.T) - 1) * 100,
+    tempC: st.T - 273.15, heightM: st.z, maxRadiusUm: maxR * 1e6,
+    totalWater: totalWater(st)
+  };
+}
+
+/* ===== UI ===== */
+var PRESETS = {
+  maritime:    { Ncm3: 80,   rgUm: 10, sigmaG: 1.4 },
+  continental: { Ncm3: 800,  rgUm: 6.5, sigmaG: 1.35 },
+  polluted:    { Ncm3: 2000, rgUm: 4,  sigmaG: 1.25 }
+};
+var state = null, playing = false, rafId = null, lastTs = 0;
+function $(id) { return document.getElementById(id); }
+function readParams() {
+  return {
+    Ncm3: Math.round(Math.pow(10, parseFloat($('in-N').value))),
+    rgUm: parseFloat($('in-rg').value),
+    sigmaG: parseFloat($('in-sigma').value),
+    w: parseFloat($('in-w').value),
+    T0C: parseFloat($('in-T').value),
+    RH: parseFloat($('in-RH').value)
+  };
+}
+function syncLabels() {
+  var p = readParams();
+  $('v-N').textContent = p.Ncm3 + ' cm⁻³';
+  $('v-rg').textContent = p.rgUm.toFixed(1) + ' µm';
+  $('v-sigma').textContent = p.sigmaG.toFixed(2);
+  $('v-w').textContent = p.w.toFixed(1) + ' m/s';
+  $('v-T').textContent = p.T0C.toFixed(1) + ' °C';
+  $('v-RH').textContent = p.RH.toFixed(1) + ' %';
+}
+function reset() {
+  state = createState(readParams());
+  state.history = [diagnostics(state)];
+  draw();
+}
+function fmt(x, d) { return x.toFixed(d); }
+function draw() {
+  if (!state) return;
+  var d = diagnostics(state);
+  var items = [
+    ['模擬時間', fmt(d.tMin, 1), 'min'], ['高度（氣塊上升）', fmt(d.heightM, 0), 'm'],
+    ['溫度', fmt(d.tempC, 1), '°C'], ['過飽和度 S', fmt(d.supersatPct, 3), '%'],
+    ['滴數濃度 N', fmt(d.Ncm3, 1), 'cm⁻³'], ['液態水 LWC', fmt(d.lwc, 2), 'g/m³'],
+    ['平均體積半徑', fmt(d.meanVolRadiusUm, 1), 'µm'], ['有效半徑', fmt(d.effRadiusUm, 1), 'µm'],
+    ['雨水含量', fmt(d.rainContent, 3), 'g/m³'], ['雨率', fmt(d.rainRate, 2), 'mm/h'],
+    ['累積降雨', fmt(d.rainCumMm, 2), 'mm'], ['最大滴半徑', fmt(d.maxRadiusUm, 0), 'µm']
+  ];
+  $('stats').innerHTML = items.map(function (it) {
+    return '<div class="stat"><div class="k">' + it[0] + '</div><div class="v">' + it[1] +
+      ' <span class="u">' + it[2] + '</span></div></div>';
+  }).join('');
+  drawSpectrum(); drawSeries();
+}
+function ctx2d(id) {
+  var cv = $(id); if (!cv || !cv.getContext) return null;
+  try { return cv.getContext('2d'); } catch (e) { return null; }
+}
+function drawSpectrum() {
+  var cv = $('cv-spec'), c = ctx2d('cv-spec'); if (!c) return;
+  var W = cv.width, H = cv.height, L = 58, R = 14, T = 16, B = 40;
+  c.clearRect(0, 0, W, H);
+  var xMin = Math.log10(1), xMax = Math.log10(2200);    // radius um
+  function X(um) { return L + (Math.log10(um) - xMin) / (xMax - xMin) * (W - L - R); }
+  var yMax = 4, yMin = -6;                              // log10 n per cm3 per bin
+  function Y(v) { return T + (yMax - v) / (yMax - yMin) * (H - T - B); }
+  c.strokeStyle = '#23405c'; c.fillStyle = '#9db4c6'; c.font = '11px system-ui';
+  [1, 3, 10, 30, 100, 300, 1000].forEach(function (um) {
+    c.beginPath(); c.moveTo(X(um), T); c.lineTo(X(um), H - B); c.stroke();
+    c.fillText(um + '', X(um) - 8, H - B + 16);
+  });
+  for (var e = yMin; e <= yMax; e += 2) {
+    c.beginPath(); c.moveTo(L, Y(e)); c.lineTo(W - R, Y(e)); c.stroke();
+    c.fillText('1e' + e, 14, Y(e) + 4);
+  }
+  c.fillText('半徑 r (µm)', W / 2 - 30, H - 6);
+  c.save(); c.translate(13, H / 2); c.rotate(-Math.PI / 2);
+  c.fillText('n (cm⁻³ / 檔)', -42, 0); c.restore();
+  c.strokeStyle = '#ffb74d'; c.setLineDash([5, 4]);
+  c.beginPath(); c.moveTo(X(100), T); c.lineTo(X(100), H - B); c.stroke(); c.setLineDash([]);
+  var bw = Math.max(3, (W - L - R) / NB - 2);
+  for (var i = 0; i < NB; i++) {
+    var ncm3 = state.n[i] / 1e6;
+    if (ncm3 <= 0) continue;
+    var lv = Math.max(yMin, Math.log10(ncm3));
+    c.fillStyle = RADII[i] >= 100e-6 ? '#ffb74d' : '#4fc3f7';
+    c.fillRect(X(RADII[i] * 1e6) - bw / 2, Y(lv), bw, Y(yMin) - Y(lv));
+  }
+}
+function drawSeries() {
+  var cv = $('cv-ts'), c = ctx2d('cv-ts'); if (!c) return;
+  var W = cv.width, H = cv.height, L = 44, R = 44, T = 12, B = 26;
+  c.clearRect(0, 0, W, H);
+  var hist = state.history; if (hist.length < 2) {
+    c.fillStyle = '#9db4c6'; c.font = '12px system-ui';
+    c.fillText('開始模擬後顯示時間序列', L + 8, H / 2); return;
+  }
+  var tMax = Math.max(10, hist[hist.length - 1].tMin);
+  var rMax = Math.max(1, Math.max.apply(null, hist.map(function (h) { return h.rainRate; }))) * 1.15;
+  var lMax = Math.max(1, Math.max.apply(null, hist.map(function (h) { return h.lwc; }))) * 1.15;
+  function X(t) { return L + t / tMax * (W - L - R); }
+  c.strokeStyle = '#23405c'; c.fillStyle = '#9db4c6'; c.font = '11px system-ui';
+  c.strokeRect(L, T, W - L - R, H - T - B);
+  c.fillText('0', L - 4, H - B + 15); c.fillText(fmt(tMax, 0) + ' min', W - R - 34, H - B + 15);
+  c.fillText(fmt(rMax, 1), 8, T + 10); c.fillText(fmt(lMax, 1), W - R + 6, T + 10);
+  function line(key, max, color) {
+    c.strokeStyle = color; c.lineWidth = 2; c.beginPath();
+    hist.forEach(function (h, idx) {
+      var x = X(h.tMin), y = T + (1 - h[key] / max) * (H - T - B);
+      if (idx === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    });
+    c.stroke(); c.lineWidth = 1;
+  }
+  line('rainRate', rMax, '#ffb74d'); line('lwc', lMax, '#81c784');
+}
+function advance(seconds) {
+  var chunk = 10, done = 0;
+  while (done < seconds) {
+    var s = Math.min(chunk, seconds - done);
+    step(state, s); done += s;
+    state.history.push(diagnostics(state));
+    if (state.history.length > 720) state.history.shift();
+  }
+  draw();
+}
+function loop(ts) {
+  if (!playing) return;
+  var dtReal = Math.min(0.1, (ts - lastTs) / 1000 || 0.016); lastTs = ts;
+  advance(parseFloat($('in-speed').value) * dtReal);
+  rafId = requestAnimationFrame(loop);
+}
+function setPlaying(on) {
+  playing = on;
+  $('btn-play').textContent = on ? '⏸ 暫停' : '▶ 開始';
+  $('btn-play').classList.toggle('on', on);
+  if (on) { lastTs = performance.now(); rafId = requestAnimationFrame(loop); }
+  else if (rafId) cancelAnimationFrame(rafId);
+}
+function applyPreset(name) {
+  var p = PRESETS[name];
+  $('in-N').value = Math.log10(p.Ncm3);
+  $('in-rg').value = p.rgUm;
+  $('in-sigma').value = p.sigmaG;
+  ['maritime', 'continental', 'polluted'].forEach(function (k) {
+    $('preset-' + k).classList.toggle('on', k === name);
+  });
+  syncLabels(); reset();
+}
+['in-N', 'in-rg', 'in-sigma', 'in-w', 'in-T', 'in-RH'].forEach(function (id) {
+  $(id).addEventListener('input', function () { syncLabels(); reset(); });
+});
+$('preset-maritime').addEventListener('click', function () { applyPreset('maritime'); });
+$('preset-continental').addEventListener('click', function () { applyPreset('continental'); });
+$('preset-polluted').addEventListener('click', function () { applyPreset('polluted'); });
+$('btn-play').addEventListener('click', function () { setPlaying(!playing); });
+$('btn-step').addEventListener('click', function () { advance(300); });
+$('btn-reset').addEventListener('click', function () { setPlaying(false); reset(); });
+syncLabels(); reset();
+
+window.__app = {
+  NB: NB, MASS_RATIO: MASS_RATIO, RADII: RADII, MASSES: MASSES, VTERM: VTERM, KERNEL: KERNEL,
+  CLOUD_DEPTH: CLOUD_DEPTH, PRESETS: PRESETS,
+  terminalVelocity: terminalVelocity, collectionEfficiency: collectionEfficiency,
+  kernel: kernel, growthCoefficient: growthCoefficient,
+  satVapourDensity: satVapourDensity, createState: createState,
+  step: step, diagnostics: diagnostics, liquidMass: liquidMass,
+  totalWater: totalWater, distribute: distribute,
+  getState: function () { return state; }
+};
+</script>
+</body>
+</html>
